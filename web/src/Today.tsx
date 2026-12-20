@@ -105,8 +105,8 @@ export function Today({ refreshTick, googleToken }: { refreshTick: number; googl
             {sessions.data.map((s) => (
               <li className="row today-session" key={s.id}>
                 <div className="row-body">
-                  <strong>{s.title}</strong>
-                  {s.topic && <span className="meta">{s.topic}</span>}
+                  <strong dir="auto">{s.title}</strong>
+                  {s.topic && <span className="meta" dir="auto">{s.topic}</span>}
                 </div>
                 <span className="pill time">
                   <Icon name="clock" size={14} />
@@ -140,7 +140,7 @@ export function Today({ refreshTick, googleToken }: { refreshTick: number; googl
             {fixed.data.map((f) => (
               <li className="row today-fixed" key={f.eventId}>
                 <div className="row-body">
-                  <strong>{f.title || "(no title)"}</strong>
+                  <strong dir="auto">{f.title || "(no title)"}</strong>
                 </div>
                 <span className="pill time">
                   <Icon name="clock" size={14} />
@@ -177,7 +177,7 @@ export function Today({ refreshTick, googleToken }: { refreshTick: number; googl
                   {initialsOf(p.name)}
                 </span>
                 <div className="row-body">
-                  <strong>{p.name}</strong>
+                  <strong dir="auto">{p.name}</strong>
                   <span className="meta">Tier {p.tier}</span>
                 </div>
               </li>
@@ -209,7 +209,7 @@ export function Today({ refreshTick, googleToken }: { refreshTick: number; googl
             <span className="capitalize">{mood.data.emotion}</span>
           </p>
         )}
-        {mood.data?.note && <p className="meta">{mood.data.note}</p>}
+        {mood.data?.note && <p className="meta" dir="auto">{mood.data.note}</p>}
       </article>
     </section>
   );

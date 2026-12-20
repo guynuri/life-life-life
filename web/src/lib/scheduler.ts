@@ -147,13 +147,23 @@ function placeWorkDay(task: Task, now: number, work: WorkHours, dayUse: Map<stri
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
     if (at(day, work.endMin - RESERVE_MIN) > horizonEnd) return null;
     const start = at(day, work.startMin);
-    if (day.getDay() > 4 || start < now) continue; // work days are Sunday to Thursday; skip days already started
+    // Work days are Sunday to Thursday. Today still counts while its work time before the reserve is not over, so a
+    // task rolled over from an earlier day lands on today when the app is opened during the work day.
+    if (day.getDay() > 4 || at(day, work.endMin - RESERVE_MIN) <= now) continue;
     const key = dayKey(start);
     const used = dayUse.get(key) ?? 0;
     if (used + task.durationMin > capacity) continue;
     dayUse.set(key, used + task.durationMin);
     return [{ taskId: task.id, start, end: start + task.durationMin * 60_000 }];
   }
+}
+
+// Where a session counts as being: its Place condition if set, Work for Work day tasks, and for Place = Any,
+// Work when it starts in work time, else Home. Used to color calendar events and to group the daily summary.
+export function sessionPlace(task: Pick<Task, "type" | "conditionPlace">, start: number, work: WorkHours): "work" | "home" {
+  if (task.type === "work_day" || task.conditionPlace === "work") return "work";
+  if (task.conditionPlace === "home") return "home";
+  return isWorkTime(start, work) ? "work" : "home";
 }
 
 // Minutes of work time a Work day task may fill on one day: work hours minus lunch minus the reserve.

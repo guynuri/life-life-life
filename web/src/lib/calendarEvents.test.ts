@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { busyHorizon, busySpans, decideSync, eventBody, eventSpan, rfc3339, writableCalendars, type GoogleEvent } from "./calendarEvents";
+import { allDayEventBody, busyHorizon, busySpans, decideSync, eventBody, eventSpan, isSessionEvent, PLACE_COLORS, rfc3339, writableCalendars, type GoogleEvent } from "./calendarEvents";
 
 it("keeps only writable calendars, in order", () => {
   const cals = [
@@ -21,12 +21,41 @@ const timed = (id: string, startHour: number, endHour: number, extra: Partial<Go
 
 describe("eventBody", () => {
   it("titles the event with the task and links it back to the task and session", () => {
-    const body = eventBody({ id: "task-1", title: "Pay rent" }, { id: "session-1", start: at(10), end: at(10, 20) });
+    const body = eventBody({ id: "task-1", title: "Pay rent" }, { id: "session-1", start: at(10), end: at(10, 20) }, "home");
     expect(body.summary).toBe("Pay rent");
-    expect(body.start.dateTime).toBe(rfc3339(at(10)));
-    expect(body.end.dateTime).toBe(rfc3339(at(10, 20)));
+    expect(body.start).toEqual({ dateTime: rfc3339(at(10)) });
+    expect(body.end).toEqual({ dateTime: rfc3339(at(10, 20)) });
     expect(body.extendedProperties.private).toEqual({ taskId: "task-1", sessionId: "session-1" });
   });
+
+  it("colors work and home sessions differently", () => {
+    const span = { id: "s", start: at(10), end: at(11) };
+    expect(eventBody({ id: "t", title: "x" }, span, "work").colorId).toBe(PLACE_COLORS.work);
+    expect(eventBody({ id: "t", title: "x" }, span, "home").colorId).toBe(PLACE_COLORS.home);
+    expect(PLACE_COLORS.work).not.toBe(PLACE_COLORS.home);
+  });
+});
+
+describe("allDayEventBody", () => {
+  it("puts a Work day task on its local day as a free, work-colored all-day event", () => {
+    const start = new Date(2026, 11, 31, 9).getTime(); // crosses into the next year
+    const body = allDayEventBody({ id: "task-1", title: "Reports" }, { id: "session-1", start });
+    expect(body.start).toEqual({ date: "2026-12-31" });
+    expect(body.end).toEqual({ date: "2027-01-01" });
+    expect(body.transparency).toBe("transparent");
+    expect(body.colorId).toBe(PLACE_COLORS.work);
+    expect(body.extendedProperties.private).toEqual({ taskId: "task-1", sessionId: "session-1" });
+  });
+});
+
+describe("isSessionEvent", () => {
+  it("is true only for events the app created for a task", () => {
+    expect(isSessionEvent({ id: "a", extendedProperties: { private: { taskId: "t" } } })).toBe(true);
+    expect(isSessionEvent({ id: "b" })).toBe(false);
+  });
+});
+
+describe("rfc3339", () => {
 
   it("writes RFC 3339 times without milliseconds", () => {
     expect(rfc3339(Date.UTC(2026, 9, 12, 8, 0, 0, 500))).toBe("2026-10-12T08:00:00Z");

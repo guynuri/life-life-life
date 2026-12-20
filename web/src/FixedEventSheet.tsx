@@ -102,7 +102,7 @@ export function FixedEventSheet({
       <form className="form" aria-label={current ? "Edit event" : "Add event"} onSubmit={save}>
         <label className="field">
           <span>Title</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input dir="auto" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="field">
           <span>Start</span>

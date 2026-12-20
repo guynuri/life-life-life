@@ -367,8 +367,8 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
                       <Icon name={TYPE_ICONS[task.type]} />
                     </span>
                     <span className="row-body">
-                      <strong className="task-title">{task.title}</strong>
-                      {task.topic && <span className="meta">{task.topic}</span>}
+                      <strong className="task-title" dir="auto">{task.title}</strong>
+                      {task.topic && <span className="meta" dir="auto">{task.topic}</span>}
                     </span>
                   </button>
                   <button type="button" className="done-button" aria-label={`Mark done: ${task.title}`} onClick={() => { primeDing(); void complete(task.id); }}>
@@ -463,7 +463,7 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
                 {done.map((task) => (
                   <li key={task.id} className="card task done-item">
                     <div className="task-row">
-                      <span className="done-title">{task.title}</span>
+                      <span className="done-title" dir="auto">{task.title}</span>
                     </div>
                     <div className="task-actions">
                       <button type="button" className="chip" onClick={() => reopen(task.id)}>
@@ -490,7 +490,7 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
           <form className="form" aria-label="Add task" onSubmit={add}>
             <label className="field">
               <span>Title</span>
-              <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              <input dir="auto" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
             </label>
 
             <div className="field">
@@ -545,7 +545,7 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
 
             <label className="field">
               <span>Topic (optional)</span>
-              <input value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} />
+              <input dir="auto" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} />
             </label>
             <label className="field">
               <span>Deadline (optional)</span>
@@ -579,7 +579,7 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
           >
             <label className="field">
               <span>Title</span>
-              <input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+              <input dir="auto" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
             </label>
             <DurationInput value={edit.duration} onChange={(duration) => setEdit({ ...edit, duration })} />
             <label className="field">

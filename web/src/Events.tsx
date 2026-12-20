@@ -132,7 +132,7 @@ export function Events({
                       }}
                     >
                       <span className="row-body">
-                        <strong className="task-title">{f.title || "(no title)"}</strong>
+                        <strong className="task-title" dir="auto">{f.title || "(no title)"}</strong>
                       </span>
                     </button>
                   </div>

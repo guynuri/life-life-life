@@ -131,7 +131,7 @@ export function fixedEventsFrom(items: readonly { calendarId: string; event: Goo
 }
 
 // Calendar defaults apply to the event. The private tag marks it as a fixed event the app created.
-export function fixedEventBody(input: FixedEventInput): EventBody {
+export function fixedEventBody(input: FixedEventInput): EventBody & { start: { dateTime: string }; end: { dateTime: string } } {
   return {
     summary: input.title.trim(),
     start: { dateTime: rfc3339(input.start) },

@@ -1,9 +1,10 @@
 // Ties Google Calendar to the stored tasks and sessions (SPEC 1, 2.5). Google is called first where an event changes,
 // so a failed Google call leaves the stored state as it was.
-import { busyHorizon, busySpans, decideSync, eventBody } from "./calendarEvents";
+import { allDayEventBody, busyHorizon, busySpans, decideSync, eventBody, isSessionEvent, type GoogleEvent } from "./calendarEvents";
 import { createEvent, deleteEvent, getEvent, listAllEvents, moveEvent } from "./calendar";
 import { deleteSessionsOf, deleteTask, getWorkHours, holdTask, insertSessions, listSessions, listTasks, moveSession, setDone, setUnplaced, type NewSession, type StoredSession } from "./tasksData";
-import { schedule, type Placement } from "./scheduler";
+import { schedule, sessionPlace, type Placement, type WorkHours } from "./scheduler";
+import { replan } from "./replan";
 import { newlyUnplacedTitles, placementReminder } from "./reminders";
 import { insertReminder } from "./remindersData";
 import type { Task } from "./tasks";
@@ -26,19 +27,51 @@ export async function syncCalendar(token: string | null): Promise<void> {
 
 // Places unplaced, unheld tasks, creating one event per session. All-or-nothing for the run: if Google or the
 // database fails, the events created in this run are removed again and the error is thrown.
+// Before placing, tasks left undone on an earlier day roll over, and upcoming sessions that now clash with another
+// event are placed again (replan.ts). Both show up in the run's placement message, so nothing moves silently.
 export async function placeTasks(token: string | null, now: number): Promise<Placement[]> {
   await syncCalendar(token);
-  const [tasks, sessions, work] = await Promise.all([listTasks(), listSessions(), getWorkHours()]);
-  const horizon = busyHorizon(tasks.filter((t) => !t.held && !sessions.some((s) => s.taskId === t.id)), now);
-  // Busy time comes from every calendar, so a fixed event on any category blocks placement (design, call 5).
-  const external = busySpans((await listAllEvents(token, now, horizon)).map((item) => item.event));
-  const placed = schedule(tasks, sessions, now, work, external);
-  const rows = placed.length > 0 ? await insertPlacements(token, tasks, placed) : [];
+  const [tasks, work] = await Promise.all([listTasks(), getWorkHours()]);
+  let sessions = await listSessions();
+
+  // Busy time must cover every upcoming session (for the clash check) and every window where a task could land.
+  const lastSessionEnd = sessions.reduce((end, s) => Math.max(end, s.end), now);
+  let horizon = Math.max(lastSessionEnd, busyHorizon(unplacedTasks(tasks, sessions), now));
+  let events = await readEvents(token, now, horizon);
+
+  const { rollover, conflict } = replan(tasks, sessions, othersBusy(events), now);
+  const moving = [...rollover, ...conflict];
+  if (moving.length > 0) {
+    for (const taskId of moving) await replacePlacement(token, taskId);
+    sessions = await listSessions();
+    const wider = busyHorizon(unplacedTasks(tasks, sessions), now);
+    if (wider > horizon) {
+      horizon = wider;
+      events = await readEvents(token, now, horizon);
+    }
+  }
+
+  // The app's own session events are left out: the stored sessions already block their time.
+  const placed = schedule(tasks, sessions, now, work, othersBusy(events));
+  const rows = placed.length > 0 ? await insertPlacements(token, tasks, placed, work) : [];
   await announceUnplaced(tasks, sessions, rows, now);
   return rows;
 }
 
-async function insertPlacements(token: string | null, tasks: Task[], placed: Placement[]): Promise<NewSession[]> {
+function unplacedTasks(tasks: Task[], sessions: StoredSession[]): Task[] {
+  return tasks.filter((t) => !t.held && !t.done && !sessions.some((s) => s.taskId === t.id));
+}
+
+// Every calendar is read, so a fixed event on any category blocks placement (design, call 5).
+async function readEvents(token: string | null, from: number, to: number): Promise<GoogleEvent[]> {
+  return (await listAllEvents(token, from, to)).map((item) => item.event);
+}
+
+function othersBusy(events: GoogleEvent[]) {
+  return busySpans(events.filter((event) => !isSessionEvent(event)));
+}
+
+async function insertPlacements(token: string | null, tasks: Task[], placed: Placement[], work: WorkHours): Promise<NewSession[]> {
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const created: string[] = [];
   const rows: NewSession[] = [];
@@ -47,11 +80,13 @@ async function insertPlacements(token: string | null, tasks: Task[], placed: Pla
       const task = byId.get(p.taskId);
       if (!task) continue;
       const id = crypto.randomUUID();
-      let calendarEventId: string | null = null;
-      if (task.type !== "work_day") {
-        calendarEventId = await createEvent(token, PRIMARY, eventBody(task, { id, start: p.start, end: p.end }));
-        created.push(calendarEventId);
-      }
+      // Work day tasks get an all-day event on their day; the others a timed event colored work or home.
+      const body =
+        task.type === "work_day"
+          ? allDayEventBody(task, { id, start: p.start })
+          : eventBody(task, { id, start: p.start, end: p.end }, sessionPlace(task, p.start, work));
+      const calendarEventId = await createEvent(token, PRIMARY, body);
+      created.push(calendarEventId);
       rows.push({ id, taskId: p.taskId, start: p.start, end: p.end, calendarEventId });
     }
     await insertSessions(rows);

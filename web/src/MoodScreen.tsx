@@ -269,6 +269,7 @@ export function MoodScreen({ refreshTick }: { refreshTick: number }) {
           <label className="note-field">
             <span className="meta">What happened</span>
             <textarea
+              dir="auto"
               value={draft}
               rows={3}
               maxLength={500}

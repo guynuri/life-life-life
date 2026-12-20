@@ -46,7 +46,7 @@ export interface NewSession {
   taskId: string;
   start: number;
   end: number;
-  calendarEventId: string | null; // null for Work day sessions, which have no event
+  calendarEventId: string | null; // null only for Work day sessions placed before they got all-day events
 }
 
 function client() {

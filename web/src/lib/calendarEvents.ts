@@ -27,13 +27,22 @@ export function writableCalendars(calendars: readonly CalendarInfo[]): CalendarI
   return calendars.filter((c) => c.writable);
 }
 
+// A timed event carries dateTime; an all-day event carries date ("YYYY-MM-DD", end date exclusive).
+export type EventTime = { dateTime: string } | { date: string };
+
 export interface EventBody {
   summary: string;
-  start: { dateTime: string };
-  end: { dateTime: string };
+  start: EventTime;
+  end: EventTime;
   extendedProperties: { private: Record<string, string> };
   reminders?: { useDefault: boolean };
+  colorId?: string;
+  transparency?: "opaque" | "transparent";
 }
+
+// Google Calendar event colors for task sessions: Blueberry for work, Tangerine for home.
+export const PLACE_COLORS = { work: "9", home: "6" } as const;
+export type SessionPlace = keyof typeof PLACE_COLORS;
 
 export type SyncDecision = { kind: "keep" } | { kind: "move"; start: number; end: number } | { kind: "deleted" };
 
@@ -42,14 +51,39 @@ export function rfc3339(time: number): string {
   return new Date(time).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-// One event per session, titled with the task, linked back to the task and session.
-export function eventBody(task: { id: string; title: string }, session: { id: string } & Span): EventBody {
+// One event per session, titled with the task, linked back to the task and session, colored by where it happens.
+export function eventBody(task: { id: string; title: string }, session: { id: string } & Span, place: SessionPlace): EventBody {
   return {
     summary: task.title,
     start: { dateTime: rfc3339(session.start) },
     end: { dateTime: rfc3339(session.end) },
+    colorId: PLACE_COLORS[place],
     extendedProperties: { private: { taskId: task.id, sessionId: session.id } },
   };
+}
+
+// Work day tasks have no time slot, so their event is all-day on the assigned day. It is marked free, so it never
+// blocks time for other tasks or shows as busy to others. The day is the device's local day of the session.
+export function allDayEventBody(task: { id: string; title: string }, session: { id: string; start: number }): EventBody {
+  const day = new Date(session.start);
+  return {
+    summary: task.title,
+    start: { date: localDate(day) },
+    end: { date: localDate(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) },
+    colorId: PLACE_COLORS.work,
+    transparency: "transparent",
+    extendedProperties: { private: { taskId: task.id, sessionId: session.id } },
+  };
+}
+
+function localDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// The app created this event for a task session.
+export function isSessionEvent(event: GoogleEvent): boolean {
+  return Boolean(event.extendedProperties?.private?.taskId);
 }
 
 // The span of a timed event, or null for all-day events (they carry no time slot).
