@@ -76,7 +76,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - Placement runs on every refresh and after any task change, for tasks that are not placed and are not held out (see 2.5). [Decided]
 - Before placing, each run re-plans: [Decided]
   - A Short fixed or Work day task not done by the end of its day moves to the next possible day: a Work day task to the next work day (Thursday to Sunday), any other task to the next free slot. [Decided] Big tasks keep their past sessions: each counts as done unless I mark it "Didn't happen" (2.5). [Decided]
-  - A task whose upcoming session now overlaps another calendar event is placed again. [Decided] For a big task only the clashing session is removed, and its time is placed again like a missed session. [Assumed]
+  - A task whose upcoming session now overlaps another calendar event is placed again. [Decided] For a big task only the clashing session is removed, and its time is placed again like a missed session. [Assumed] A session I placed myself (moved in Google or with Move) is never moved for a clash. [Decided, from "edits I make in Google Calendar win"] A big task whose missing time cannot fit by its deadline is announced and marked "Part unplaced". [Assumed]
   - Moves are announced with the run's placement message. [Assumed]
 
 ### 2.4 Work and home
@@ -193,7 +193,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
   - [Decided] Tasks that become unplaced because they cannot fit by their deadline. They are batched into the same message as new placements, once per scheduler run in which they newly become unplaced.
 - [Assumed] "Notifications on" for a device means that device has a push subscription registered. Turning them off removes it.
 - [Decided] A daily summary, so I know my day without opening the app: [Decided]
-  - In the morning at work start (09:00 by default): on a work day, today's work tasks; on a day off, all of today's tasks and the people due. [Decided]
+  - In the morning at work start (09:00 by default): on a work day, today's work tasks, plus home tasks too early for the evening summary (lunch); on a day off, all of today's tasks and the people due. [Decided]
   - At 18:30: today's home tasks still ahead and the people due. [Decided] The time is fixed for now. [Assumed]
   - Each list shows its first 3 items and how many more. An empty summary is not sent, and a summary more than 3 hours late is skipped. [Assumed]
   - Fixed events from Google Calendar are not in the summary: the backend has no Google access. [Assumed]

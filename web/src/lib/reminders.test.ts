@@ -159,6 +159,13 @@ describe("daily summary", () => {
     expect(morning?.dedupeKey).toBe("summary:morning:2026-10-12");
   });
 
+  it("lists a home session at lunch in the morning, since the evening summary comes after it", () => {
+    const [morning] = summaryReminders(at(9), ZONE, work, [...sessions, s("Pharmacy", at(12, 15))], []);
+    expect(morning?.body).toBe("Work: Reports, 10:00 Call bank\nHome: 12:15 Pharmacy");
+    const [evening] = summaryReminders(at(18, 30), ZONE, work, [...sessions, s("Pharmacy", at(12, 15))], []);
+    expect(evening?.body).not.toContain("Pharmacy");
+  });
+
   it("sends home tasks still ahead and due people at 18:30", () => {
     const [evening] = summaryReminders(at(18, 30), ZONE, work, sessions, ["Dana", "Noa"]);
     expect(evening?.title).toBe("Home today");

@@ -197,7 +197,15 @@ export function summaryReminders(
   if (due(work.startMin)) {
     const workDay = isWorkDay(now, zone);
     const picked = workDay ? today.filter((s) => summaryPlace(s, zone, work) === "work") : today;
-    const body = [...section(workDay ? "Work" : "Tasks", picked.map(line)), ...(workDay ? [] : section("Contact", duePeople))];
+    // Home sessions too early for the evening summary (lunch, for one) go in the morning one, so every session is listed once.
+    const early = workDay
+      ? today.filter((s) => summaryPlace(s, zone, work) === "home" && localMinutes(s.start, zone) < HOME_SUMMARY_MIN - 60)
+      : [];
+    const body = [
+      ...section(workDay ? "Work" : "Tasks", picked.map(line)),
+      ...section("Home", early.map(line)),
+      ...(workDay ? [] : section("Contact", duePeople)),
+    ];
     if (body.length > 0) {
       out.push({ dedupeKey: `summary:morning:${day}`, fireAt: now, title: workDay ? "Work today" : "Today", body: body.join("\n") });
     }

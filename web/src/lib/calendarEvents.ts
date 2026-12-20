@@ -81,6 +81,22 @@ function localDate(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+// Sessions I placed myself: I moved their event in Google, or used Move on the Tasks screen. The app tags the event
+// `pinned`, and the clash check leaves these sessions where they are (SPEC 1: my edits win over the app).
+export function pinnedSessionIds(events: readonly GoogleEvent[]): Set<string> {
+  const ids = new Set<string>();
+  for (const event of events) {
+    const tags = event.extendedProperties?.private;
+    if (tags?.pinned === "1" && tags.sessionId) ids.add(tags.sessionId);
+  }
+  return ids;
+}
+
+// The private tags of a session event that I placed myself.
+export function pinnedTags(session: { id: string; taskId: string }): { extendedProperties: { private: Record<string, string> } } {
+  return { extendedProperties: { private: { taskId: session.taskId, sessionId: session.id, pinned: "1" } } };
+}
+
 // The app created this event for a task session.
 export function isSessionEvent(event: GoogleEvent): boolean {
   return Boolean(event.extendedProperties?.private?.taskId);
@@ -108,8 +124,27 @@ export function busySpans(events: readonly GoogleEvent[]): Span[] {
 export function decideSync(session: Span, event: GoogleEvent | null): SyncDecision {
   if (event === null || event.status === "cancelled") return { kind: "deleted" };
   const span = eventSpan(event);
-  if (span === null || (span.start === session.start && span.end === session.end)) return { kind: "keep" };
+  if (span === null) return allDayMove(session, event.start?.date);
+  if (span.start === session.start && span.end === session.end) return { kind: "keep" };
   return { kind: "move", start: span.start, end: span.end };
+}
+
+// An all-day event (a Work day session) moved to another day in Google moves its session to that day, at the same
+// time of day and with the same length. The day is the device's local day, as in allDayEventBody.
+function allDayMove(session: Span, date: string | undefined): SyncDecision {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { kind: "keep" };
+  const was = new Date(session.start);
+  const start = new Date(
+    Number(date.slice(0, 4)),
+    Number(date.slice(5, 7)) - 1,
+    Number(date.slice(8, 10)),
+    was.getHours(),
+    was.getMinutes(),
+    was.getSeconds(),
+    was.getMilliseconds(),
+  ).getTime();
+  if (start === session.start) return { kind: "keep" };
+  return { kind: "move", start, end: start + (session.end - session.start) };
 }
 
 // Busy times must cover every window where an unplaced task could land (SPEC 2.2, 1). A big task's window is

@@ -101,8 +101,8 @@ function placeTimed(task: Task, now: number, work: WorkHours, busy: readonly Int
 // The part of a big task that its sessions no longer cover, as sessions of about 60 minutes on days of their own, as early
 // as fits: the deadline if set, else within a couple of days per missing session.
 function placeRemainder(task: Task, own: readonly Session[], now: number, work: WorkHours, busy: readonly Interval[]): Placement[] | null {
-  const missing = task.durationMin - own.reduce((sum, s) => sum + (s.end - s.start) / 60_000, 0);
-  if (missing < MIN_REMAINDER_MIN) return null;
+  const missing = missingMinutes(task, own);
+  if (missing === 0) return null;
   const maxSessions = Math.ceil(missing / SESSION_MIN);
   const to = remainderWindowEnd(task, own, now);
   const ownDays = new Set(own.map((s) => dayKey(s.start)));
@@ -115,11 +115,18 @@ function placeRemainder(task: Task, own: readonly Session[], now: number, work: 
   return null;
 }
 
+// Minutes of a big task that its sessions no longer cover, or 0 when nothing worth placing is missing.
+export function missingMinutes(task: Pick<Task, "type" | "durationMin">, own: readonly Pick<Session, "start" | "end">[]): number {
+  if (task.type !== "big") return 0;
+  const missing = task.durationMin - own.reduce((sum, s) => sum + (s.end - s.start) / 60_000, 0);
+  return missing >= MIN_REMAINDER_MIN ? missing : 0;
+}
+
 // Where the missing time of a big task may land: its deadline, else a couple of days per missing hour. `now` when nothing
 // is missing. Placement reads busy time up to here (calendarSync.ts).
 export function remainderWindowEnd(task: Pick<Task, "type" | "durationMin" | "deadline">, own: readonly Session[], now: number): number {
-  const missing = task.durationMin - own.reduce((sum, s) => sum + (s.end - s.start) / 60_000, 0);
-  if (task.type !== "big" || missing < MIN_REMAINDER_MIN) return now;
+  const missing = missingMinutes(task, own);
+  if (missing === 0) return now;
   return task.deadline === null ? addDays(now, Math.ceil(missing / SESSION_MIN) + 1) : Date.parse(task.deadline);
 }
 

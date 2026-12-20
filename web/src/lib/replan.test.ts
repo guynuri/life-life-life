@@ -76,6 +76,12 @@ describe("conflicts", () => {
     expect(result.conflict).toEqual([]);
   });
 
+  it("leaves a session I placed myself on top of another event", () => {
+    const busy = [{ start: at(12, 14, 30), end: at(12, 15, 30) }];
+    const mine = session("a", at(12, 14));
+    expect(replan([task({ id: "a" })], [mine], busy, now, new Set([mine.id])).conflict).toEqual([]);
+  });
+
   it("never moves Work day tasks for a clash: they have no time slot", () => {
     const busy = [{ start: at(13, 9), end: at(13, 12) }];
     expect(replan([task({ id: "w", type: "work_day" })], [session("w", at(13, 9))], busy, now).conflict).toEqual([]);

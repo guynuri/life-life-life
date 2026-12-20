@@ -397,6 +397,9 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
                     </span>
                   )}
                   <span className={`pill status status-${status}`}>{STATUS_LABELS[status]}</span>
+                  {task.type === "big" && task.unplaced && sessions.length > 0 && (
+                    <span className="pill status status-unplaced">Part unplaced</span>
+                  )}
                 </div>
 
                 {sessions.length > 0 && (

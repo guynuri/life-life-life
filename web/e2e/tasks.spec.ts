@@ -28,6 +28,8 @@ test("placed sessions show; a session can be moved; unschedule holds; Schedule r
   await expect(item.getByRole("button", { name: /Move session/ })).toHaveCount(1);
   expect(sessions[0]?.start_at).toBe(new Date(2026, 9, 12, 10, 0).toISOString());
   expect(sessions[0]?.end_at).toBe(new Date(2026, 9, 12, 10, 20).toISOString());
+  // A session I move is pinned in Google, so the clash check leaves it where I put it.
+  expect((googleEvents[0]?.extendedProperties as { private: Record<string, string> }).private.pinned).toBe("1");
 
   // Unschedule removes the session and holds the task out of automatic placement.
   await item.getByRole("button", { name: "Unschedule" }).click();

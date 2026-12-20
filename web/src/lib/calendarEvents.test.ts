@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allDayEventBody, busyHorizon, busySpans, decideSync, eventBody, eventSpan, isSessionEvent, PLACE_COLORS, rfc3339, writableCalendars, type GoogleEvent } from "./calendarEvents";
+import { allDayEventBody, busyHorizon, busySpans, decideSync, eventBody, eventSpan, isSessionEvent, pinnedSessionIds, pinnedTags, PLACE_COLORS, rfc3339, writableCalendars, type GoogleEvent } from "./calendarEvents";
 
 it("keeps only writable calendars, in order", () => {
   const cals = [
@@ -45,6 +45,18 @@ describe("allDayEventBody", () => {
     expect(body.transparency).toBe("transparent");
     expect(body.colorId).toBe(PLACE_COLORS.work);
     expect(body.extendedProperties.private).toEqual({ taskId: "task-1", sessionId: "session-1" });
+  });
+});
+
+describe("pinned sessions", () => {
+  it("collects the sessions whose event I moved, and tags a moved session's event", () => {
+    const events: GoogleEvent[] = [
+      { id: "a", extendedProperties: { private: { taskId: "t", sessionId: "s1", pinned: "1" } } },
+      { id: "b", extendedProperties: { private: { taskId: "t", sessionId: "s2" } } },
+      { id: "c" },
+    ];
+    expect([...pinnedSessionIds(events)]).toEqual(["s1"]);
+    expect(pinnedTags({ id: "s2", taskId: "t" })).toEqual({ extendedProperties: { private: { taskId: "t", sessionId: "s2", pinned: "1" } } });
   });
 });
 
@@ -94,6 +106,14 @@ describe("decideSync", () => {
   it("treats a missing or cancelled event as deleted", () => {
     expect(decideSync(session, null)).toEqual({ kind: "deleted" });
     expect(decideSync(session, { id: "e", status: "cancelled" })).toEqual({ kind: "deleted" });
+  });
+
+  it("moves a Work day session when its all-day event moves to another day, and keeps it otherwise", () => {
+    const workDay = { start: at(9), end: at(11) };
+    const sameDay = { id: "e", start: { date: "2026-10-12" }, end: { date: "2026-10-13" } };
+    expect(decideSync(workDay, sameDay)).toEqual({ kind: "keep" });
+    const nextDay = { id: "e", start: { date: "2026-10-13" }, end: { date: "2026-10-14" } };
+    expect(decideSync(workDay, nextDay)).toEqual({ kind: "move", start: new Date(2026, 9, 13, 9).getTime(), end: new Date(2026, 9, 13, 9).getTime() + 2 * 3_600_000 });
   });
 
   it("ignores edits that do not change the time", () => {

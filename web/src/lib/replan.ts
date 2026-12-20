@@ -26,7 +26,14 @@ export interface Replan {
 // Conflict: an upcoming session that overlaps busy time from outside the app (`external` must not include the app's own
 // session events). A Short fixed task is placed again whole. For a big task only the clashing sessions are dropped,
 // so its other sessions, done or still ahead, stay where they are.
-export function replan(tasks: readonly Task[], sessions: readonly ReplanSession[], external: readonly ReplanSpan[], now: number): Replan {
+// `pinned` holds the sessions I placed myself; they are never moved for a clash.
+export function replan(
+  tasks: readonly Task[],
+  sessions: readonly ReplanSession[],
+  external: readonly ReplanSpan[],
+  now: number,
+  pinned: ReadonlySet<string> = new Set(),
+): Replan {
   const today = startOfDay(now);
   const byTask = new Map<string, ReplanSession[]>();
   for (const session of sessions) byTask.set(session.taskId, [...(byTask.get(session.taskId) ?? []), session]);
@@ -42,7 +49,7 @@ export function replan(tasks: readonly Task[], sessions: readonly ReplanSession[
       continue;
     }
     if (task.type === "work_day") continue; // no time slot, so nothing to clash with
-    const clashing = own.filter((s) => s.start > now && external.some((b) => s.start < b.end && b.start < s.end));
+    const clashing = own.filter((s) => s.start > now && !pinned.has(s.id) && external.some((b) => s.start < b.end && b.start < s.end));
     if (clashing.length === 0) continue;
     if (task.type === "big") dropSessions.push(...clashing.map((s) => s.id));
     else conflict.push(task.id);
