@@ -21,6 +21,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 ## Pages
 
 - [Decided] The app is one page with tabs: Today, Events, Tasks, People, Mood. Events holds fixed-time events (add, edit, delete); Today only lists today's. Each tab has its own URL: #/today, #/events, #/tasks, #/people, #/mood. Opening a tab adds a history entry, so back, forward, and reload keep the open tab. An empty or unknown hash opens Today. Sign-in and sign-out stay at the top of the page.
+- [Decided] Text I type and the titles shown follow the language: Hebrew reads right to left, English left to right, decided by the text itself.
 - [Decided] The top bar has a Refresh button on every page. It re-reads Google, runs placement, and then reloads the stored data on every page.
 
 ## 1. Google Calendar
@@ -30,6 +31,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - I can add, edit, and delete fixed-time events from the app: title, start, duration (entered as hours and minutes, e.g. 2 h 45 min), and category. A category is one of my Google calendars. The event gets that calendar's default reminders. Fixed events show on Today and block time for placed tasks. Google Calendar stays the only place they are stored. [Decided]
 - Create calendar events for scheduled tasks. Each app-created event links back to its task. [Decided]
   - One event per session, titled with the task's title. [Assumed]
+  - Events are colored by place: one color for work, another for home. A Place = Any session takes the color of where it lands. [Decided]
 - Sync on each refresh: [Decided]
   - If an app-created event was moved, the task's scheduled time moves to match. The move is accepted even if the new time breaks the task's Condition (for example, a Work task moved to 21:00). [Decided]
   - If an app-created event was deleted, the task becomes unscheduled.
@@ -38,7 +40,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - Unscheduling or deleting a task updates Google Calendar: its calendar events are removed. [Decided]
 - Editing the duration or deadline of a placed task removes its calendar events first, then the sessions, and placement runs again. [Decided]
 - Busy times are read for the whole window in which each unplaced task can be placed, not a fixed span. [Decided]
-- Work day tasks create no calendar events. [Decided]
+- Work day tasks get a free (not busy) all-day event on their assigned day, so they show on the calendar. [Decided, changed from "no calendar events"]
 - With no Google access, no placement runs, including for Work day tasks. [Decided]
 - Sign-in requests calendar access. [Decided]
 - The Google OAuth app is published (out of "Testing"), so access does not lapse after 7 days. [Decided]
@@ -72,6 +74,10 @@ Where this spec differs from the original spec, the change is listed under "Chan
 
 - Tasks are placed earliest deadline first. Tasks with no deadline are placed after those with one. [Assumed]
 - Placement runs on every refresh and after any task change, for tasks that are not placed and are not held out (see 2.5). [Decided]
+- Before placing, each run re-plans: [Decided]
+  - A Short fixed or Work day task not done by the end of its day moves to the next possible day: a Work day task to the next work day (Thursday to Sunday), any other task to the next free slot. [Decided] Big tasks keep their past sessions: each counts as done unless I mark it "Didn't happen" (2.5). [Decided]
+  - A task whose upcoming session now overlaps another calendar event is placed again. [Decided] For a big task only the clashing session is removed, and its time is placed again like a missed session. [Assumed] A session I placed myself (moved in Google or with Move) is never moved for a clash. [Decided, from "edits I make in Google Calendar win"] A big task whose missing time cannot fit by its deadline is announced and marked "Part unplaced". [Assumed]
+  - Moves are announced with the run's placement message. [Assumed]
 
 ### 2.4 Work and home
 
@@ -83,6 +89,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - Lunch is not home. A Home task never lands in work hours, lunch included, so its placement is outside the work span (9:00 to 19:00, Sunday to Thursday). [Decided, changed from "lunch counts as home"]
 - **Work day** tasks have no time slot, so the lunch window does not apply to them. The scheduler assigns each one to a work day, and their durations add up within that day, so a day can hold several tasks and still have time left. [Decided]
   - Each work day keeps about 2 hours of work time open as a hard reserve (assumed to be the last 2 hours before 19:00). Work day tasks never fill it. [Decided, reserve window Assumed]
+  - A Work day task can be assigned to today while today's work time (before the reserve) is not over. [Assumed]
   - If a Work day task does not fit on its assigned day, it moves to another day in its window, before its deadline if one is set. [Decided]
   - If it still cannot fit by its deadline, it is unplaced and I am notified (section 5). [Decided]
 - The **Place** condition limits where a task goes. [Assumed]
@@ -100,6 +107,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - [Decided] I move a session by tapping it and choosing a new time. Undo unschedules it. A "Schedule" action on the task releases the hold.
 - [Decided] Editing the duration or deadline of a placed task replaces its placement: its sessions are removed and the task is placed again in the next placement run.
 - [Decided] Work day sessions cannot be moved to another day in the UI, for now.
+- [Decided] A past session of a big task shows as happened. I can mark it "Didn't happen": the session and its calendar event are removed, and the missing time is placed again from now on, on a day the task does not use yet, before the deadline if one is set (else within a couple of days per missing hour). [Decided, placement Assumed] Less than 15 missing minutes (an event shortened in Google) is left as it is. [Assumed]
 - [Decided] Each task has an "Unschedule" button and a "Delete task" button. Both update Google Calendar accordingly.
 
 ### 2.6 Unplaced and unscheduled tasks
@@ -184,6 +192,12 @@ Where this spec differs from the original spec, the change is listed under "Chan
   - [Decided] Today's mood, at 22:00, if today's mood is still blank. Once per day.
   - [Decided] Tasks that become unplaced because they cannot fit by their deadline. They are batched into the same message as new placements, once per scheduler run in which they newly become unplaced.
 - [Assumed] "Notifications on" for a device means that device has a push subscription registered. Turning them off removes it.
+- [Decided] A daily summary, so I know my day without opening the app: [Decided]
+  - In the morning at work start (09:00 by default): on a work day, today's work tasks, plus home tasks too early for the evening summary (lunch); on a day off, all of today's tasks and the people due. [Decided]
+  - At 18:30: today's home tasks still ahead and the people due. [Decided] The time is fixed for now. [Assumed]
+  - Each list shows its first 3 items and how many more. An empty summary is not sent, and a summary more than 3 hours late is skipped. [Assumed]
+  - Fixed events from Google Calendar are not in the summary: the backend has no Google access. [Assumed]
+- [Assumed] Each kind of reminder reads its own data. A failed read skips that kind only; the others still go out.
 - [Assumed] Reminder times use the time zone the device reports when it registers. The function uses the first registered device's zone for the owner.
 - [Assumed] A session reminder is made when the session is 10 minutes or less from its start. Moving the session after that makes a new reminder.
 - [Assumed] A due person is reminded once per due date (the first check at or after the reminder time on or after the due moment). Contacting them starts a new cycle.
@@ -234,3 +248,8 @@ These are the places where the owner's answers changed or filled in the original
 | Zoom gesture | Not stated | Pinch to zoom the day grid continuously | [Decided] |
 | Week labels | Not stated | Week number; a year can have 53 weeks | [Decided] |
 | Time zone | Not stated | Device local time | [Decided] |
+| Work day events | No calendar events | A free all-day event on the assigned day | [Decided] |
+| Event colors | Not stated | One color for work, one for home | [Decided] |
+| Missed tasks and clashes | Sessions stay where they were placed | Undone tasks roll to the next possible day; clashing upcoming sessions are placed again | [Decided] |
+| Daily summary | Not stated | Work summary at work start, home summary at 18:30 | [Decided] |
+| Text direction | Not stated | Follows the text: Hebrew right to left | [Decided] |

@@ -46,7 +46,7 @@ export interface NewSession {
   taskId: string;
   start: number;
   end: number;
-  calendarEventId: string | null; // null for Work day sessions, which have no event
+  calendarEventId: string | null; // null only for Work day sessions placed before they got all-day events
 }
 
 function client() {
@@ -173,6 +173,12 @@ export async function saveWorkHours(hours: WorkHours): Promise<void> {
 // Deletes the task's sessions. Used when a placed task is edited, so the next placement run places it again (SPEC 2.5).
 export async function deleteSessionsOf(id: string): Promise<void> {
   const result = await client().from("sessions").delete().eq("task_id", id);
+  if (result.error) throw new Error(result.error.message);
+}
+
+// Deletes one session. Used for a big-task session that did not happen or now clashes; the scheduler places its time again.
+export async function deleteSession(id: string): Promise<void> {
+  const result = await client().from("sessions").delete().eq("id", id);
   if (result.error) throw new Error(result.error.message);
 }
 

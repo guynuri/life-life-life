@@ -139,3 +139,89 @@ export function afterAttempt(attempts: number, delivered: boolean): AttemptOutco
   const next = attempts + 1;
   return next >= MAX_ATTEMPTS ? { state: "failed" } : { state: "retry", attempts: next };
 }
+
+// Daily summary. Two pushes a day, so the plan for the day arrives without opening the app:
+// - Morning, at work start (work_settings, 09:00 by default): on a work day, today's work tasks; on a day off, all of today.
+// - Evening, at 18:30: today's home tasks still ahead and the people due for contact.
+// Each list shows its first 3 items and how many more there are. A summary with nothing in it is not sent.
+// A summary is only sent within 3 hours of its time, so a late run (backend down, then back) does not send a stale one.
+export const HOME_SUMMARY_MIN = 18 * 60 + 30;
+const SUMMARY_WINDOW_MIN = 180;
+const SUMMARY_TOP = 3;
+
+export interface SummaryWorkHours {
+  startMin: number;
+  endMin: number;
+  lunchStartMin: number;
+  lunchEndMin: number;
+}
+
+export interface SummarySession {
+  title: string;
+  start: number;
+  type: string; // "work_day" sessions have no time of day
+  conditionPlace: string; // "any" | "work" | "home"
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// Sunday to Thursday, in the zone (SPEC 2.4).
+export function isWorkDay(ms: number, zone: string): boolean {
+  return WEEKDAYS.indexOf(parts(ms, zone, { weekday: "short" }).weekday ?? "") <= 4;
+}
+
+// Where a session happens, in the zone. Same rule as the scheduler's sessionPlace, which works in device time.
+export function summaryPlace(session: SummarySession, zone: string, work: SummaryWorkHours): "work" | "home" {
+  if (session.type === "work_day" || session.conditionPlace === "work") return "work";
+  if (session.conditionPlace === "home") return "home";
+  const minute = localMinutes(session.start, zone);
+  const inWork = isWorkDay(session.start, zone) && minute >= work.startMin && minute < work.endMin;
+  const inLunch = minute >= work.lunchStartMin && minute < work.lunchEndMin;
+  return inWork && !inLunch ? "work" : "home";
+}
+
+export function summaryReminders(
+  now: number,
+  zone: string,
+  work: SummaryWorkHours,
+  sessions: readonly SummarySession[],
+  duePeople: readonly string[],
+): Reminder[] {
+  const minute = localMinutes(now, zone);
+  const day = localDay(now, zone);
+  const today = [...sessions].filter((s) => localDay(s.start, zone) === day).sort((a, b) => a.start - b.start);
+  const line = (s: SummarySession) => (s.type === "work_day" ? s.title : `${formatTime(s.start, zone)} ${s.title}`);
+  const due = (at: number) => minute >= at && minute < at + SUMMARY_WINDOW_MIN;
+  const out: Reminder[] = [];
+
+  if (due(work.startMin)) {
+    const workDay = isWorkDay(now, zone);
+    const picked = workDay ? today.filter((s) => summaryPlace(s, zone, work) === "work") : today;
+    // Home sessions too early for the evening summary (lunch, for one) go in the morning one, so every session is listed once.
+    const early = workDay
+      ? today.filter((s) => summaryPlace(s, zone, work) === "home" && localMinutes(s.start, zone) < HOME_SUMMARY_MIN - 60)
+      : [];
+    const body = [
+      ...section(workDay ? "Work" : "Tasks", picked.map(line)),
+      ...section("Home", early.map(line)),
+      ...(workDay ? [] : section("Contact", duePeople)),
+    ];
+    if (body.length > 0) {
+      out.push({ dedupeKey: `summary:morning:${day}`, fireAt: now, title: workDay ? "Work today" : "Today", body: body.join("\n") });
+    }
+  }
+  if (due(HOME_SUMMARY_MIN)) {
+    // Home tasks still ahead: anything that started more than an hour ago is left out.
+    const home = today.filter((s) => summaryPlace(s, zone, work) === "home" && s.start >= now - 60 * 60_000);
+    const body = [...section("Home", home.map(line)), ...section("Contact", duePeople)];
+    if (body.length > 0) out.push({ dedupeKey: `summary:home:${day}`, fireAt: now, title: "Home today", body: body.join("\n") });
+  }
+  return out;
+}
+
+// "Work: a, b, c (+2 more)", or nothing for an empty list.
+function section(label: string, items: readonly string[]): string[] {
+  if (items.length === 0) return [];
+  const extra = items.length - SUMMARY_TOP;
+  return [`${label}: ${items.slice(0, SUMMARY_TOP).join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}`];
+}

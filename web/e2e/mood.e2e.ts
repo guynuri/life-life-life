@@ -164,3 +164,61 @@ test("the grid renders only the rows near the viewport, not all 65 years", async
   expect(rendered).toBeGreaterThan(0);
   expect(rendered).toBeLessThan(1000);
 });
+
+// iPhone keyboard simulation. The test browser has no on-screen keyboard, so window.visualViewport is replaced by a
+// fake the test controls: "opening the keyboard" shrinks it and pans it down, as iOS Safari does.
+test("the note sheet follows the keyboard and typing continues where the caret is", async ({ page }) => {
+  const fake: Fake = { rows: new Map([[todayKey, { emotion: "calm", note: null }]]), failSaves: false };
+  await setUp(page, fake);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const vv = new EventTarget() as EventTarget & { height: number; offsetTop: number; width: number };
+    vv.height = 844;
+    vv.offsetTop = 0;
+    vv.width = 390;
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    (window as unknown as { keyboard: (open: boolean) => void }).keyboard = (open: boolean) => {
+      vv.height = open ? 500 : 844;
+      vv.offsetTop = open ? 120 : 0;
+      vv.dispatchEvent(new Event("resize"));
+      vv.dispatchEvent(new Event("scroll"));
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Mood", exact: true }).click();
+  await page.locator(`.mood-grid button[data-key="${todayKey}"]`).click();
+  const picker = page.getByRole("dialog", { name: todayTitle });
+  const note = picker.locator("textarea");
+
+  // The page behind the sheet is locked while it is open.
+  await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe("fixed");
+
+  await note.click();
+  await note.pressSequentially("Long day");
+  await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(true));
+
+  // The backdrop now covers only the visible area above the keyboard, and the note box is inside it.
+  const backdrop = page.locator(".sheet-backdrop");
+  await expect(backdrop).toHaveCSS("top", "120px");
+  await expect(backdrop).toHaveCSS("height", "500px");
+  const box = (await note.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(120);
+  expect(box.y + box.height).toBeLessThanOrEqual(620);
+
+  // The caret stayed at the end of the text and is still in the field, so typing continues in place.
+  expect(await note.evaluate((el: HTMLTextAreaElement) => [document.activeElement === el, el.selectionStart, el.value.length])).toEqual([true, 8, 8]);
+  await note.pressSequentially(", lots of meetings");
+  await expect(note).toHaveValue("Long day, lots of meetings");
+
+  // The box grows with its text, so new lines stay in view.
+  const before = (await note.boundingBox())!.height;
+  await note.pressSequentially("\nthen dinner\nthen a walk\nthen bed\nand more");
+  expect((await note.boundingBox())!.height).toBeGreaterThan(before);
+
+  await picker.getByRole("button", { name: "Save note" }).click();
+  await expect.poll(() => fake.rows.get(todayKey)?.note).toBe("Long day, lots of meetings\nthen dinner\nthen a walk\nthen bed\nand more");
+
+  // Closing unlocks the page again.
+  await picker.getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe("");
+});

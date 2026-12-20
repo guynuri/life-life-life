@@ -131,7 +131,7 @@ export function People({ refreshTick }: { refreshTick: number }) {
                 {initialsOf(p.name)}
               </span>
               <div className="row-body">
-                <strong>{p.name}</strong>
+                <strong dir="auto">{p.name}</strong>
                 <span className="meta">
                   Tier {p.tier} · every {intervalDaysFor(p)} days
                 </span>
@@ -228,7 +228,7 @@ function PersonForm({
       {(formError || error) && <p className="toast error">{formError ?? error}</p>}
       <label className="field">
         <span>Name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="field">
         <span>How close</span>

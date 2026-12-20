@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WORK_HOURS, schedule, type Session } from "./scheduler";
+import { DEFAULT_WORK_HOURS, schedule, sessionPlace, type Session } from "./scheduler";
 import type { Task } from "./tasks";
 
 // Monday 12 October 2026, device local time. Every test builds times with local constructors so it is time-zone independent.
@@ -53,6 +53,35 @@ describe("big tasks", () => {
     const placed = run([task({ id: "big", type: "big", durationMin: 180, spreadDays: 10, deadline })]);
     expect(placed).toHaveLength(3);
     expect(placed.every((p) => p.end <= Date.parse(deadline))).toBe(true);
+  });
+});
+
+describe("big tasks with missing time", () => {
+  const big = task({ id: "big", type: "big", durationMin: 180, spreadDays: 5 });
+
+  it("places the time of a session that did not happen on the next free day it does not use yet", () => {
+    // Two of three sessions remain: yesterday's (done) and Wednesday's. Monday 08:00 now.
+    const own: Session[] = [
+      { taskId: "big", start: at(MON - 1, 18), end: at(MON - 1, 19) },
+      { taskId: "big", start: at(MON + 2, 18), end: at(MON + 2, 19) },
+    ];
+    const placed = run([big], own);
+    expect(placed).toHaveLength(1);
+    expect(minutes(placed[0]!.start, placed[0]!.end)).toBe(60);
+    expect(new Date(placed[0]!.start).getDate()).toBe(MON);
+  });
+
+  it("does nothing when the sessions cover the task, or only a few minutes are missing", () => {
+    const full: Session[] = [0, 1, 2].map((d) => ({ taskId: "big", start: at(MON + d, 18), end: at(MON + d, 19) }));
+    expect(run([big], full)).toEqual([]);
+    const shortened: Session[] = [...full.slice(0, 2), { taskId: "big", start: at(MON + 2, 18), end: at(MON + 2, 18, 50) }];
+    expect(run([big], shortened)).toEqual([]);
+  });
+
+  it("keeps the missing time before the deadline, and leaves it out when it cannot fit", () => {
+    const deadline = new Date(2026, 9, MON, 9, 30).toISOString();
+    const own: Session[] = [{ taskId: "big", start: at(MON - 1, 18), end: at(MON - 1, 19) }];
+    expect(run([task({ ...big, durationMin: 120, deadline })], own)).toEqual([]);
   });
 });
 
@@ -135,6 +164,19 @@ describe("work day tasks", () => {
     expect(placed.find((p) => p.taskId === "b")?.start).toBe(at(MON + 1, 9));
   });
 
+  it("lands on today while today's work time is still open, and on the next work day once it is not", () => {
+    const tenAm = schedule([task({ id: "a", type: "work_day", durationMin: 60 })], [], at(MON, 10), DEFAULT_WORK_HOURS);
+    expect(tenAm[0]?.start).toBe(at(MON, 9));
+    const fivePm = schedule([task({ id: "a", type: "work_day", durationMin: 60 })], [], at(MON, 17), DEFAULT_WORK_HOURS);
+    expect(fivePm[0]?.start).toBe(at(MON + 1, 9));
+  });
+
+  it("moves from Thursday to Sunday, skipping the weekend", () => {
+    const friday = new Date(2026, 9, 16, 10).getTime();
+    const placed = schedule([task({ id: "a", type: "work_day", durationMin: 60 })], [], friday, DEFAULT_WORK_HOURS);
+    expect(placed[0]?.start).toBe(at(18, 9));
+  });
+
   it("keeps the last 2 hours of work time free, so 400 minutes never fits", () => {
     expect(run([task({ id: "a", type: "work_day", durationMin: 400 })])).toEqual([]);
   });
@@ -179,5 +221,15 @@ describe("same day sharing", () => {
 describe("done tasks", () => {
   it("are never placed", () => {
     expect(run([task({ id: "d", done: true })])).toEqual([]);
+  });
+});
+
+describe("session place", () => {
+  it("uses the Place condition, Work for Work day tasks, and the session time for Place = Any", () => {
+    expect(sessionPlace({ type: "short_fixed", conditionPlace: "home" }, at(MON, 10), DEFAULT_WORK_HOURS)).toBe("home");
+    expect(sessionPlace({ type: "work_day", conditionPlace: "work" }, at(MON, 9), DEFAULT_WORK_HOURS)).toBe("work");
+    expect(sessionPlace({ type: "short_fixed", conditionPlace: "any" }, at(MON, 10), DEFAULT_WORK_HOURS)).toBe("work");
+    expect(sessionPlace({ type: "short_fixed", conditionPlace: "any" }, at(MON, 20), DEFAULT_WORK_HOURS)).toBe("home");
+    expect(sessionPlace({ type: "short_fixed", conditionPlace: "any" }, at(17, 10), DEFAULT_WORK_HOURS)).toBe("home"); // Saturday
   });
 });

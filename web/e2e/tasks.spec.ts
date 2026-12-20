@@ -28,6 +28,8 @@ test("placed sessions show; a session can be moved; unschedule holds; Schedule r
   await expect(item.getByRole("button", { name: /Move session/ })).toHaveCount(1);
   expect(sessions[0]?.start_at).toBe(new Date(2026, 9, 12, 10, 0).toISOString());
   expect(sessions[0]?.end_at).toBe(new Date(2026, 9, 12, 10, 20).toISOString());
+  // A session I move is pinned in Google, so the clash check leaves it where I put it.
+  expect((googleEvents[0]?.extendedProperties as { private: Record<string, string> }).private.pinned).toBe("1");
 
   // Unschedule removes the session and holds the task out of automatic placement.
   await item.getByRole("button", { name: "Unschedule" }).click();
@@ -192,4 +194,102 @@ test("Done removes the task's events and sessions and moves it to the Completed 
   await drawer.getByRole("listitem").filter({ hasText: "Pay rent" }).getByRole("button", { name: "Reopen" }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("listitem").filter({ hasText: "Pay rent" }).first()).toContainText("Placed");
+});
+
+test("opening Tasks rolls over yesterday's task, moves a clashing session, and colors calendar events", async ({ page }) => {
+  await signIn(page);
+  await fixClock(page); // Monday 12 October 2026, 08:00
+  const iso = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute).toISOString();
+  const tasks = [
+    taskRow({ id: "bank", title: "Call bank", duration_min: 30 }),
+    taskRow({ id: "shop", title: "קניות לבית", duration_min: 60, condition_place: "home" }),
+    taskRow({ id: "reports", title: "Reports", type: "work_day", condition_place: "work", duration_min: 120 }),
+  ];
+  const sessions: Row[] = [
+    // Not done yesterday (Sunday), so it rolls over.
+    { id: "s-bank", task_id: "bank", start_at: iso(11, 18), end_at: iso(11, 18, 30), calendar_event_id: "e-bank" },
+    // Tonight at 20:00, but a dinner was added in Google from 19:30 to 21:00.
+    { id: "s-shop", task_id: "shop", start_at: iso(12, 20), end_at: iso(12, 21), calendar_event_id: "e-shop" },
+  ];
+  const googleEvents: Row[] = [
+    { id: "e-bank", summary: "Call bank", start: { dateTime: iso(11, 18) }, end: { dateTime: iso(11, 18, 30) }, extendedProperties: { private: { taskId: "bank" } } },
+    { id: "e-shop", summary: "קניות לבית", start: { dateTime: iso(12, 20) }, end: { dateTime: iso(12, 21) }, extendedProperties: { private: { taskId: "shop" } } },
+    { id: "e-dinner", summary: "Dinner", start: { dateTime: iso(12, 19, 30) }, end: { dateTime: iso(12, 21) } },
+  ];
+  await serveTable(page, "tasks", tasks, { defaults: taskDefaults });
+  await serveTable(page, "sessions", sessions);
+  await serveTable(page, "work_settings", []);
+  await serveTable(page, "reminders", []);
+  await serveGoogle(page, googleEvents);
+  // One writable calendar, so the dinner counts as busy time.
+  await page.route("https://www.googleapis.com/calendar/v3/users/me/calendarList**", (route) =>
+    route.fulfill({ json: { items: [{ id: "primary", summary: "Me", accessRole: "owner" }] } }),
+  );
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: 'Placed "Call bank"' })).toBeVisible();
+
+  // Yesterday's event is gone; the task has a new session from today on, on a work-colored event.
+  await expect.poll(() => googleEvents.some((e) => e.id === "e-bank")).toBe(false);
+  const bank = sessions.find((s) => s.task_id === "bank")!;
+  expect(Date.parse(bank.start_at as string)).toBeGreaterThanOrEqual(Date.parse(iso(12, 8)));
+  expect(googleEvents.find((e) => e.id === bank.calendar_event_id)?.colorId).toBe("9");
+
+  // The clashing home session moved off the dinner and is home-colored.
+  const shop = sessions.find((s) => s.task_id === "shop")!;
+  expect(shop.id).not.toBe("s-shop");
+  const [start, end] = [Date.parse(shop.start_at as string), Date.parse(shop.end_at as string)];
+  expect(start >= Date.parse(iso(12, 21)) || end <= Date.parse(iso(12, 19, 30))).toBe(true);
+  expect(googleEvents.find((e) => e.id === shop.calendar_event_id)?.colorId).toBe("6");
+
+  // The Work day task is now on the calendar as a free all-day event on its day.
+  const reports = googleEvents.find((e) => e.summary === "Reports")!;
+  expect(reports.start).toEqual({ date: "2026-10-12" });
+  expect(reports.transparency).toBe("transparent");
+
+  // The Hebrew title reads right to left.
+  await expect(page.locator(".task-title", { hasText: "קניות לבית" })).toHaveJSProperty("dir", "auto");
+});
+
+test("a big task's past session can be marked as not happened, and its time is placed again", async ({ page }) => {
+  await signIn(page);
+  await fixClock(page); // Monday 12 October 2026, 08:00
+  const iso = (day: number, hour: number) => new Date(2026, 9, day, hour).toISOString();
+  const tasks = [taskRow({ id: "thesis", title: "Thesis", type: "big", duration_min: 180, spread_days: 5 })];
+  const sessions: Row[] = [
+    { id: "s1", task_id: "thesis", start_at: iso(10, 18), end_at: iso(10, 19), calendar_event_id: "e1" },
+    { id: "s2", task_id: "thesis", start_at: iso(11, 18), end_at: iso(11, 19), calendar_event_id: "e2" },
+    { id: "s3", task_id: "thesis", start_at: iso(14, 18), end_at: iso(14, 19), calendar_event_id: "e3" },
+  ];
+  const googleEvents: Row[] = sessions.map((s) => ({
+    id: s.calendar_event_id,
+    summary: "Thesis",
+    start: { dateTime: s.start_at },
+    end: { dateTime: s.end_at },
+    extendedProperties: { private: { taskId: "thesis" } },
+  }));
+  await serveTable(page, "tasks", tasks, { defaults: taskDefaults });
+  await serveTable(page, "sessions", sessions);
+  await serveTable(page, "work_settings", []);
+  await serveTable(page, "reminders", []);
+  await serveGoogle(page, googleEvents);
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  const item = page.getByRole("listitem").filter({ hasText: "Thesis" });
+  await item.locator("summary").click();
+  await expect(item.locator("summary")).toContainText("3 sessions, 2 happened");
+  await expect(item.getByText("Happened", { exact: true })).toHaveCount(2);
+
+  // Sunday's session did not happen: it and its event go, and its hour is placed again from now on.
+  await item.getByRole("button", { name: /Didn't happen: .*Sun/ }).click();
+  await expect.poll(() => googleEvents.some((e) => e.id === "e2")).toBe(false);
+  await expect.poll(() => sessions.some((s) => s.id === "s2")).toBe(false);
+  await expect.poll(() => sessions.length).toBe(3);
+  const again = sessions.find((s) => !["s1", "s3"].includes(s.id as string))!;
+  expect(Date.parse(again.start_at as string)).toBeGreaterThanOrEqual(Date.parse(iso(12, 8)));
+  expect(new Date(again.start_at as string).getDate()).not.toBe(14); // not on a day the task already uses
+  expect(googleEvents.some((e) => e.id === again.calendar_event_id)).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: 'Placed "Thesis"' })).toBeVisible();
 });

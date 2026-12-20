@@ -269,11 +269,16 @@ export function MoodScreen({ refreshTick }: { refreshTick: number }) {
           <label className="note-field">
             <span className="meta">What happened</span>
             <textarea
+              dir="auto"
               value={draft}
               rows={3}
               maxLength={500}
               placeholder="Talked with a lot of people, too many things at once…"
-              onChange={(ev) => setDraft(ev.target.value)}
+              onChange={(ev) => {
+                setDraft(ev.target.value);
+                growToFit(ev.target);
+              }}
+              onFocus={(ev) => growToFit(ev.target)}
               disabled={saving}
             />
           </label>
@@ -296,4 +301,10 @@ export function MoodScreen({ refreshTick }: { refreshTick: number }) {
       {!selected && saveError && <p className="toast error" role="alert">{saveError}</p>}
     </section>
   );
+}
+
+// The note box grows with its text (up to a cap set in CSS), so the line being typed stays on screen.
+function growToFit(field: HTMLTextAreaElement): void {
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight + 2}px`;
 }
