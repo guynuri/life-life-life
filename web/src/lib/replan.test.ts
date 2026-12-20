@@ -23,7 +23,7 @@ function task(overrides: Partial<Task>): Task {
   };
 }
 
-const session = (taskId: string, start: number, minutes = 60) => ({ taskId, start, end: start + minutes * 60_000 });
+const session = (taskId: string, start: number, minutes = 60) => ({ id: `${taskId}@${start}`, taskId, start, end: start + minutes * 60_000 });
 
 describe("rollover", () => {
   it("moves a short task that was not done on an earlier day", () => {
@@ -47,7 +47,7 @@ describe("rollover", () => {
   });
 
   it("ignores tasks with no sessions", () => {
-    expect(replan([task({ id: "a" })], [], [], now)).toEqual({ rollover: [], conflict: [] });
+    expect(replan([task({ id: "a" })], [], [], now)).toEqual({ rollover: [], conflict: [], dropSessions: [] });
   });
 });
 
@@ -67,11 +67,13 @@ describe("conflicts", () => {
     expect(replan([task({ id: "a" })], [session("a", at(12, 9, 30))], busy, now).conflict).toEqual([]);
   });
 
-  it("places a big task again only while none of its sessions has started", () => {
+  it("drops only the clashing session of a big task, done or not, and keeps the rest", () => {
     const busy = [{ start: at(14, 18), end: at(14, 19) }];
-    const big = task({ id: "b", type: "big", durationMin: 120, spreadDays: 5 });
-    expect(replan([big], [session("b", at(13, 18)), session("b", at(14, 18))], busy, now).conflict).toEqual(["b"]);
-    expect(replan([big], [session("b", at(11, 18)), session("b", at(14, 18))], busy, now).conflict).toEqual([]);
+    const big = task({ id: "b", type: "big", durationMin: 180, spreadDays: 5 });
+    const sessions = [session("b", at(11, 18)), session("b", at(13, 18)), session("b", at(14, 18))];
+    const result = replan([big], sessions, busy, now);
+    expect(result.dropSessions).toEqual([`b@${at(14, 18)}`]);
+    expect(result.conflict).toEqual([]);
   });
 
   it("never moves Work day tasks for a clash: they have no time slot", () => {

@@ -13,7 +13,7 @@ import {
   type TaskType,
 } from "./lib/tasks";
 import { insertTask, listSessions, listTasks, releaseHold, setDone, updateTaskEdit, type StoredSession } from "./lib/tasksData";
-import { completeTask, deleteTaskWithEvents, moveSessionWithEvent, placeTasks, replacePlacement, unscheduleTask } from "./lib/calendarSync";
+import { completeTask, deleteTaskWithEvents, dropSession, moveSessionWithEvent, placeTasks, replacePlacement, unscheduleTask } from "./lib/calendarSync";
 import { playDing, primeDing } from "./lib/ding";
 import { isGoogleAuthError } from "./lib/calendar";
 import type { Placement } from "./lib/scheduler";
@@ -261,6 +261,16 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
     return optimistic((l) => ({ ...l, tasks: setTask(l.tasks, id, { held: false }) }), () => releaseHold(id), "Could not schedule task");
   }
 
+  // A past session of a big task counts as done. "Didn't happen" removes it and its event; the placement run that
+  // follows places the missing time again on the next free day (scheduler.ts) and announces it.
+  function missed(session: StoredSession) {
+    return optimistic(
+      (l) => ({ ...l, sessions: l.sessions.filter((s) => s.id !== session.id) }),
+      () => dropSession(googleToken, session),
+      "Could not mark the session as missed",
+    );
+  }
+
   function startMove(session: StoredSession) {
     setMovingId(session.id);
     setMoveValue(toLocalInputValue(new Date(session.start).toISOString()));
@@ -294,6 +304,7 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
     </p>
   ));
   const editingTask = sheet?.mode === "edit" ? data?.tasks.find((t) => t.id === sheet.id) : undefined;
+  const now = Date.now(); // past big-task sessions can be marked as missed
   const active = sortTasks(data?.tasks.filter((t) => !t.done) ?? []);
   const done = data?.tasks.filter((t) => t.done) ?? [];
 
@@ -390,7 +401,10 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
 
                 {sessions.length > 0 && (
                 <details className="sessions-drawer">
-                <summary>{sessions.length === 1 ? "1 session" : `${sessions.length} sessions`}</summary>
+                <summary>
+                  {sessions.length === 1 ? "1 session" : `${sessions.length} sessions`}
+                  {task.type === "big" && sessions.some((x) => x.end <= now) && `, ${sessions.filter((x) => x.end <= now).length} happened`}
+                </summary>
                 {sessions.map((session) =>
                   movingId === session.id ? (
                     <div className="session-edit" key={session.id}>
@@ -405,6 +419,20 @@ export function Tasks({ googleToken, googleReady, onReconnect, refreshTick }: Ta
                       </button>
                       <button type="button" className="btn ghost small" onClick={() => setMovingId(null)}>
                         Cancel
+                      </button>
+                    </div>
+                  ) : task.type === "big" && session.end <= now ? (
+                    <div className="session past" key={session.id}>
+                      <Icon name="check" size={16} />
+                      <span>{describeSession(task, session)}</span>
+                      <span className="meta">Happened</span>
+                      <button
+                        type="button"
+                        className="chip small"
+                        aria-label={`Didn't happen: ${describeSession(task, session)}`}
+                        onClick={() => void missed(session)}
+                      >
+                        Didn't happen
                       </button>
                     </div>
                   ) : task.type === "work_day" ? (

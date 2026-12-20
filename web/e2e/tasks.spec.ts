@@ -249,3 +249,45 @@ test("opening Tasks rolls over yesterday's task, moves a clashing session, and c
   // The Hebrew title reads right to left.
   await expect(page.locator(".task-title", { hasText: "קניות לבית" })).toHaveJSProperty("dir", "auto");
 });
+
+test("a big task's past session can be marked as not happened, and its time is placed again", async ({ page }) => {
+  await signIn(page);
+  await fixClock(page); // Monday 12 October 2026, 08:00
+  const iso = (day: number, hour: number) => new Date(2026, 9, day, hour).toISOString();
+  const tasks = [taskRow({ id: "thesis", title: "Thesis", type: "big", duration_min: 180, spread_days: 5 })];
+  const sessions: Row[] = [
+    { id: "s1", task_id: "thesis", start_at: iso(10, 18), end_at: iso(10, 19), calendar_event_id: "e1" },
+    { id: "s2", task_id: "thesis", start_at: iso(11, 18), end_at: iso(11, 19), calendar_event_id: "e2" },
+    { id: "s3", task_id: "thesis", start_at: iso(14, 18), end_at: iso(14, 19), calendar_event_id: "e3" },
+  ];
+  const googleEvents: Row[] = sessions.map((s) => ({
+    id: s.calendar_event_id,
+    summary: "Thesis",
+    start: { dateTime: s.start_at },
+    end: { dateTime: s.end_at },
+    extendedProperties: { private: { taskId: "thesis" } },
+  }));
+  await serveTable(page, "tasks", tasks, { defaults: taskDefaults });
+  await serveTable(page, "sessions", sessions);
+  await serveTable(page, "work_settings", []);
+  await serveTable(page, "reminders", []);
+  await serveGoogle(page, googleEvents);
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  const item = page.getByRole("listitem").filter({ hasText: "Thesis" });
+  await item.locator("summary").click();
+  await expect(item.locator("summary")).toContainText("3 sessions, 2 happened");
+  await expect(item.getByText("Happened", { exact: true })).toHaveCount(2);
+
+  // Sunday's session did not happen: it and its event go, and its hour is placed again from now on.
+  await item.getByRole("button", { name: /Didn't happen: .*Sun/ }).click();
+  await expect.poll(() => googleEvents.some((e) => e.id === "e2")).toBe(false);
+  await expect.poll(() => sessions.some((s) => s.id === "s2")).toBe(false);
+  await expect.poll(() => sessions.length).toBe(3);
+  const again = sessions.find((s) => !["s1", "s3"].includes(s.id as string))!;
+  expect(Date.parse(again.start_at as string)).toBeGreaterThanOrEqual(Date.parse(iso(12, 8)));
+  expect(new Date(again.start_at as string).getDate()).not.toBe(14); // not on a day the task already uses
+  expect(googleEvents.some((e) => e.id === again.calendar_event_id)).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: 'Placed "Thesis"' })).toBeVisible();
+});

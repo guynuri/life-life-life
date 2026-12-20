@@ -1086,3 +1086,14 @@ button.session {
 .duration-part span {
   flex: none;
 }
+
+/* A past session of a big task: done by default, with a way to say it did not happen. */
+.session.past {
+  flex-wrap: wrap;
+  border-style: solid;
+}
+
+.session.past .chip {
+  padding: 4px 10px;
+  font-size: 13px;
+}

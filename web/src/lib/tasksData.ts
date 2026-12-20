@@ -176,6 +176,12 @@ export async function deleteSessionsOf(id: string): Promise<void> {
   if (result.error) throw new Error(result.error.message);
 }
 
+// Deletes one session. Used for a big-task session that did not happen or now clashes; the scheduler places its time again.
+export async function deleteSession(id: string): Promise<void> {
+  const result = await client().from("sessions").delete().eq("id", id);
+  if (result.error) throw new Error(result.error.message);
+}
+
 // Sets the unplaced flag for these tasks (SPEC 5). Only the tasks whose flag changed are sent.
 export async function setUnplaced(ids: string[], unplaced: boolean): Promise<void> {
   if (ids.length === 0) return;

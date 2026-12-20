@@ -75,8 +75,8 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - Tasks are placed earliest deadline first. Tasks with no deadline are placed after those with one. [Assumed]
 - Placement runs on every refresh and after any task change, for tasks that are not placed and are not held out (see 2.5). [Decided]
 - Before placing, each run re-plans: [Decided]
-  - A Short fixed or Work day task not done by the end of its day moves to the next possible day: a Work day task to the next work day (Thursday to Sunday), any other task to the next free slot. [Decided] Big tasks keep their sessions, since a past session may have been done. [Assumed]
-  - A task whose upcoming session now overlaps another calendar event is placed again. [Decided] A big task is placed again only while none of its sessions has started. [Assumed]
+  - A Short fixed or Work day task not done by the end of its day moves to the next possible day: a Work day task to the next work day (Thursday to Sunday), any other task to the next free slot. [Decided] Big tasks keep their past sessions: each counts as done unless I mark it "Didn't happen" (2.5). [Decided]
+  - A task whose upcoming session now overlaps another calendar event is placed again. [Decided] For a big task only the clashing session is removed, and its time is placed again like a missed session. [Assumed]
   - Moves are announced with the run's placement message. [Assumed]
 
 ### 2.4 Work and home
@@ -107,6 +107,7 @@ Where this spec differs from the original spec, the change is listed under "Chan
 - [Decided] I move a session by tapping it and choosing a new time. Undo unschedules it. A "Schedule" action on the task releases the hold.
 - [Decided] Editing the duration or deadline of a placed task replaces its placement: its sessions are removed and the task is placed again in the next placement run.
 - [Decided] Work day sessions cannot be moved to another day in the UI, for now.
+- [Decided] A past session of a big task shows as happened. I can mark it "Didn't happen": the session and its calendar event are removed, and the missing time is placed again from now on, on a day the task does not use yet, before the deadline if one is set (else within a couple of days per missing hour). [Decided, placement Assumed] Less than 15 missing minutes (an event shortened in Google) is left as it is. [Assumed]
 - [Decided] Each task has an "Unschedule" button and a "Delete task" button. Both update Google Calendar accordingly.
 
 ### 2.6 Unplaced and unscheduled tasks

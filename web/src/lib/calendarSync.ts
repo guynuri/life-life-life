@@ -2,8 +2,8 @@
 // so a failed Google call leaves the stored state as it was.
 import { allDayEventBody, busyHorizon, busySpans, decideSync, eventBody, isSessionEvent, type GoogleEvent } from "./calendarEvents";
 import { createEvent, deleteEvent, getEvent, listAllEvents, moveEvent } from "./calendar";
-import { deleteSessionsOf, deleteTask, getWorkHours, holdTask, insertSessions, listSessions, listTasks, moveSession, setDone, setUnplaced, type NewSession, type StoredSession } from "./tasksData";
-import { schedule, sessionPlace, type Placement, type WorkHours } from "./scheduler";
+import { deleteSession, deleteSessionsOf, deleteTask, getWorkHours, holdTask, insertSessions, listSessions, listTasks, moveSession, setDone, setUnplaced, type NewSession, type StoredSession } from "./tasksData";
+import { remainderWindowEnd, schedule, sessionPlace, type Placement, type WorkHours } from "./scheduler";
 import { replan } from "./replan";
 import { newlyUnplacedTitles, placementReminder } from "./reminders";
 import { insertReminder } from "./remindersData";
@@ -36,15 +36,19 @@ export async function placeTasks(token: string | null, now: number): Promise<Pla
 
   // Busy time must cover every upcoming session (for the clash check) and every window where a task could land.
   const lastSessionEnd = sessions.reduce((end, s) => Math.max(end, s.end), now);
-  let horizon = Math.max(lastSessionEnd, busyHorizon(unplacedTasks(tasks, sessions), now));
+  let horizon = Math.max(lastSessionEnd, placementHorizon(tasks, sessions, now));
   let events = await readEvents(token, now, horizon);
 
-  const { rollover, conflict } = replan(tasks, sessions, othersBusy(events), now);
+  const { rollover, conflict, dropSessions } = replan(tasks, sessions, othersBusy(events), now);
   const moving = [...rollover, ...conflict];
-  if (moving.length > 0) {
+  if (moving.length > 0 || dropSessions.length > 0) {
     for (const taskId of moving) await replacePlacement(token, taskId);
+    for (const id of dropSessions) {
+      const session = sessions.find((s) => s.id === id);
+      if (session) await dropSession(token, session);
+    }
     sessions = await listSessions();
-    const wider = busyHorizon(unplacedTasks(tasks, sessions), now);
+    const wider = placementHorizon(tasks, sessions, now);
     if (wider > horizon) {
       horizon = wider;
       events = await readEvents(token, now, horizon);
@@ -60,6 +64,14 @@ export async function placeTasks(token: string | null, now: number): Promise<Pla
 
 function unplacedTasks(tasks: Task[], sessions: StoredSession[]): Task[] {
   return tasks.filter((t) => !t.held && !t.done && !sessions.some((s) => s.taskId === t.id));
+}
+
+// The end of busy time a run needs: every window where an unplaced task, or a big task's missing time, can land.
+function placementHorizon(tasks: Task[], sessions: StoredSession[], now: number): number {
+  const missing = tasks
+    .filter((t) => !t.held && !t.done)
+    .map((t) => remainderWindowEnd(t, sessions.filter((s) => s.taskId === t.id), now));
+  return Math.max(busyHorizon(unplacedTasks(tasks, sessions), now), ...missing);
 }
 
 // Every calendar is read, so a fixed event on any category blocks placement (design, call 5).
@@ -142,6 +154,13 @@ export async function completeTask(token: string | null, taskId: string): Promis
   await removeEvents(token, taskId);
   await deleteSessionsOf(taskId);
   await setDone(taskId, true);
+}
+
+// Removes one session and its event (a big-task session that did not happen, or now clashes). The task stays placed; the
+// next placement run places the missing time again (scheduler.ts). The event goes first, so a failed call changes nothing.
+export async function dropSession(token: string | null, session: StoredSession): Promise<void> {
+  if (session.calendarEventId !== null) await deleteEvent(token, PRIMARY, session.calendarEventId);
+  await deleteSession(session.id);
 }
 
 // Updates the event's time first, then the stored session.
