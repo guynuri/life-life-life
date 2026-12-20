@@ -1027,8 +1027,12 @@ button.session {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 16px;
-  resize: vertical;
+  font-size: 16px; /* 16px or more: iOS does not zoom the page when the field is focused */
+  resize: none;
+  min-height: 84px;
+  max-height: 40vh;
+  overflow-y: auto;
+  scroll-margin-bottom: 16px;
 }
 
 
