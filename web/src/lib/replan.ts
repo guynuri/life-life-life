@@ -23,8 +23,8 @@ export interface Replan {
 // Rollover: a Short fixed or Work day task whose sessions all ended before today, and is not done, moves forward.
 // Big tasks keep their past sessions: they count as done unless marked "Didn't happen" on the Tasks screen, which removes
 // the session so the scheduler places the missing time again.
-// Conflict: an upcoming session that overlaps busy time from outside the app (`external` must not include the app's own
-// session events). A Short fixed task is placed again whole. For a big task only the clashing sessions are dropped,
+// Conflict: an upcoming session that overlaps busy time from outside the app, or a session I placed myself (`external`
+// must not include the app's other session events). A Short fixed task is placed again whole. For a big task only the clashing sessions are dropped,
 // so its other sessions, done or still ahead, stay where they are.
 // `pinned` holds the sessions I placed myself; they are never moved for a clash.
 export function replan(

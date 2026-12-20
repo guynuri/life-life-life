@@ -141,7 +141,10 @@ async function runForOwner(
     if (result.error) console.error(`send-reminders: ${label} read failed`, result.error);
     return !result.error;
   };
-  const row = ok("work_settings", settings) ? (settings.data as SettingsRow | null) : null;
+  // Contact reminders and summaries fire at times set here. If the read fails they are skipped rather than sent at the
+  // default times: their dedupe keys would then block the right one for the rest of the day. A missing row uses the defaults.
+  const settingsOk = ok("work_settings", settings);
+  const row = settingsOk ? (settings.data as SettingsRow | null) : null;
   const work = row
     ? { startMin: row.start_min, endMin: row.end_min, lunchStartMin: row.lunch_start_min, lunchEndMin: row.lunch_end_min }
     : DEFAULT_WORK;
@@ -162,10 +165,10 @@ async function runForOwner(
       ),
     );
   }
-  if (everyone) {
+  if (everyone && settingsOk) {
     candidates.push(...personReminders(everyone, now, zone, row?.contact_reminder_min ?? DEFAULT_CONTACT_REMINDER_MIN));
   }
-  if (ok("today's sessions", daySessions)) {
+  if (settingsOk && ok("today's sessions", daySessions)) {
     const today = ((daySessions.data ?? []) as unknown as DaySessionRow[]).map((s) => ({
       title: s.tasks?.title ?? "Task",
       start: Date.parse(s.start_at),

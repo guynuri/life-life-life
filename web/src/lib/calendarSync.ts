@@ -43,7 +43,12 @@ export async function placeTasks(token: string | null, now: number): Promise<Pla
   let horizon = Math.max(lastSessionEnd, placementHorizon(tasks, sessions, now));
   let events = await readEvents(token, now, horizon);
 
-  const { rollover, conflict, dropSessions } = replan(tasks, sessions, othersBusy(events), now, pinnedSessionIds(events));
+  // A session I placed myself on top of another task's session wins over it, so pinned timed sessions count as busy
+  // in the clash check too. Work day sessions have no real time slot and are left out.
+  const pinned = pinnedSessionIds(events);
+  const workDayIds = new Set(tasks.filter((t) => t.type === "work_day").map((t) => t.id));
+  const pinnedBusy = sessions.filter((s) => pinned.has(s.id) && !workDayIds.has(s.taskId)).map((s) => ({ start: s.start, end: s.end }));
+  const { rollover, conflict, dropSessions } = replan(tasks, sessions, [...othersBusy(events), ...pinnedBusy], now, pinned);
   const moving = [...rollover, ...conflict];
   if (moving.length > 0 || dropSessions.length > 0) {
     for (const taskId of moving) await replacePlacement(token, taskId);
